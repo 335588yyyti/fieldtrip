@@ -223,7 +223,8 @@ details.import summary { cursor: pointer; padding: 10px 14px; font-weight: 700; 
 .card-h .gname { flex: 1 1 90px; font-weight: 700; border-color: transparent; background: transparent; padding: 2px 4px; }
 .card-h .gname:hover, .card-h .gname:focus { border-color: var(--line); }
 .card-h .count { font-size: .85rem; color: var(--muted); white-space: nowrap; }
-.card.over .count { color: var(--warn); font-weight: 700; }
+.card.over .count, .card.under .count { color: var(--warn); font-weight: 700; }
+.card.under { border-color: var(--accent); }
 .card-sub { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; padding: 6px 10px 0; font-size: .85rem; color: var(--muted); }
 .room-tag { font-size: .78rem; font-weight: 700; padding: 1px 8px; border-radius: 99px; background: var(--g-bg); color: var(--g-ink); border: 1px solid var(--g-line); }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px; min-height: 64px; align-content: flex-start; flex: 1; border-radius: 0 0 var(--r) var(--r); }
@@ -763,7 +764,7 @@ const BOARDS = {
     help:'圓桌用餐，每桌人數可整體調整，也可以單獨改某一桌。' },
   rooms: { label:'房間分組', unit:'間', hasCap:true, gender:true, leader:false, defaultCap:4,
     extraLabel:'過敏／醫療', extra: s => s.medical,
-    help:'男女分房，不同性別的學生不能放進同一間。每間人數可調整，房號可以直接改名稱。' },
+    help:'男女分房，不同性別的學生不能放進同一間。每間人數可設定範圍（預設 3～4 人），自動分房會平均分配；房號可以直接改名稱。' },
   bus: { label:'遊覽車座位', unit:'車', hasCap:false, gender:false, leader:false, seats:true,
     help:'座位編號為「左／右＋第幾排－第幾個」（例如 左3-1），不同車輛都能用同一個編號找位置；門的位置會佔掉該排一側的座位，可在上方調整（填 0 表示沒有）。先點學生再點座位就能入座（選好幾位會從那個座位往後依序入座），只選一位時點已有人的座位會互換。點兩下座位上的學生可移回未入座。自動排座會把備註寫「暈車」的學生排在前面。沒選學生時點空位，可以直接輸入座號讓該位學生入座，或設為保留（可填老師姓名）。' },
 };
@@ -792,7 +793,7 @@ function blankState() {
     students: [],
     activity: { n: 6, groups: [] },
     dining: { cap: 10, groups: [] },
-    rooms: { cap: 4, groups: [] },
+    rooms: { min: 3, cap: 4, groups: [] },
     bus: { n: 1, rows: 12, back5: true, sameGender: true, frontDoor: true, safeDoor: 7, backDoor: 8, groups: [] },
     itinerary: [],
     cards: { note: '', show: { activity: true, dining: true, rooms: true, bus: true } },
@@ -1812,7 +1813,9 @@ function renderBoard(k) {
   const verb = k === 'rooms' ? '分房' : k === 'dining' ? '排桌' : '分組';
   const sizeCtl = k === 'activity'
     ? `<label class="inline">組數 <input type="number" min="1" max="60" id="activity-n" data-board-set="activity:n" value="${esc(b.n)}"></label>`
-    : `<label class="inline">每${cfg.unit === '桌' ? '桌' : '間'} <input type="number" min="1" max="40" id="${k}-cap" data-board-set="${k}:cap" value="${esc(b.cap)}"> 人</label>`;
+    : k === 'rooms'
+      ? `<label class="inline">每間 <input type="number" min="1" max="20" id="rooms-min" data-board-set="rooms:min" value="${esc(b.min)}" title="每間最少人數"> ～ <input type="number" min="1" max="20" id="rooms-cap" data-board-set="rooms:cap" value="${esc(b.cap)}" title="每間最多人數"> 人</label>`
+      : `<label class="inline">每桌 <input type="number" min="1" max="40" id="${k}-cap" data-board-set="${k}:cap" value="${esc(b.cap)}"> 人</label>`;
   const addBtns = cfg.gender
     ? `<button class="btn" type="button" data-act="add-group" data-k="${k}" data-gender="M">＋ 男生房</button>
        <button class="btn" type="button" data-act="add-group" data-k="${k}" data-gender="F">＋ 女生房</button>`
@@ -1823,10 +1826,12 @@ function renderBoard(k) {
     const cap = gcap(k, g);
     const nm = mem.filter(s => s.gender === 'M').length, nf = mem.filter(s => s.gender === 'F').length;
     const over = mem.length > cap;
+    const under = k === 'rooms' && mem.length > 0 && mem.length < (Number(b.min) || 0);   // 房間人數少於最少人數
     const capInput = cfg.hasCap
       ? `<input type="number" min="1" max="40" id="cap-${g.id}" data-gcap="${k}:${g.id}" value="${esc(g.cap || '')}" placeholder="${esc(b.cap)}" title="這${cfg.unit}的人數上限（空白＝用預設 ${esc(b.cap)} 人）">`
       : '';
     const countTxt = cfg.hasCap ? `${mem.length}/${cap} 人` : `${mem.length} 人`;
+    const countTitle = under ? `少於 ${b.min} 人` : over ? `超過 ${cap} 人` : '';
     const sub = [];
     if (cfg.gender) sub.push(`<span class="room-tag ${gcls(g.gender)}">${g.gender ? gtxt(g.gender) + '生房' : '尚未指定'}</span>`);
     if (!cfg.gender) sub.push(`<span>男 ${nm}・女 ${nf}</span>`);
@@ -1834,11 +1839,11 @@ function renderBoard(k) {
       sortedStudents(mem).map(s => `<option value="${s.id}"${g.leaderId === s.id ? ' selected' : ''}>${esc(s.no)} ${esc(s.name)}</option>`).join('')}</select></label>`);
     if (cfg.leader && g.leaderId && stu(g.leaderId)) sub.push(`<span class="print-only">組長：${esc(stu(g.leaderId).name)}</span>`);
     const rows = sortedStudents(mem).map(s => `<tr><td class="num">${esc(s.no)}</td><td><span class="sex ${gcls(s.gender)}">${gtxt(s.gender)}</span> ${g.leaderId === s.id ? '★' : ''}${esc(s.name)}</td>${k === 'activity' ? `<td class="num">${esc(s.phone)}</td>` : ''}</tr>`).join('');
-    return `<div class="card drop${over ? ' over' : ''}" data-k="${k}" data-gid="${g.id}">
+    return `<div class="card drop${over ? ' over' : ''}${under ? ' under' : ''}" data-k="${k}" data-gid="${g.id}">
       <div class="card-h">
         <input type="text" class="gname" id="gname-${g.id}" data-gname="${k}:${g.id}" value="${esc(g.name)}" aria-label="名稱">
         <span class="print-only" style="font-weight:900;flex:1">${esc(g.name)}</span>
-        <span class="count">${countTxt}</span>${capInput}
+        <span class="count" title="${countTitle}">${countTxt}</span>${capInput}
         <button class="btn sm ghost" type="button" data-act="del-group" data-k="${k}" data-gid="${g.id}" title="刪除（成員回到未分組）" aria-label="刪除 ${esc(g.name)}">✕</button>
       </div>
       <div class="card-sub">${sub.join('')}</div>
@@ -2121,7 +2126,9 @@ document.addEventListener('click', async e => {
         autoAssign(k, mode);
         ui.lastAuto[k] = JSON.stringify(state[k].groups);
         save(); renderAll();
-        toast(`已${mode === 'random' ? '隨機' : '依' + (mode === 'activity' ? '活動組' : '座號')}完成${BOARDS[k].label}，可以再用拖曳微調。`);
+        const few = k === 'rooms' ? state.rooms.groups.filter(g => g.members.length && g.members.length < (Number(state.rooms.min) || 0)).length : 0;
+        toast(`已${mode === 'random' ? '隨機' : '依' + (mode === 'activity' ? '活動組' : '座號')}完成${BOARDS[k].label}，可以再用拖曳微調。`
+          + (few ? `有 ${few} 間不到 ${state.rooms.min} 人（人數湊不剛好），已用橘色標示。` : ''));
         break;
       }
       case 'fill': {
@@ -2315,6 +2322,7 @@ document.addEventListener('change', e => {
     const [k, prop] = el.dataset.boardSet.split(':');
     const v = Math.max(k === 'bus' && prop === 'rows' ? 2 : 1, parseInt(el.value, 10) || 1);
     if (k === 'bus' && prop === 'n') setBusCount(v); else state[k][prop] = v;
+    if (k === 'rooms' && state.rooms.min > state.rooms.cap) { if (prop === 'min') state.rooms.cap = state.rooms.min; else state.rooms.min = state.rooms.cap; }
     save(); renderAll(); return;
   }
   if (el.dataset.cardsShow) { state.cards.show[el.dataset.cardsShow] = el.checked; save(); renderCards(); return; }
