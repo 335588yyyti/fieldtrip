@@ -1618,6 +1618,8 @@ function parseItinerary(rows) {
   let cols = null, day = '';
   const push = it => {
     if (it.day) day = it.day; else it.day = day;
+    const iso = itinIso({ day: it.day });   // 「第一天（01 月 11 日星期一）」→ 日曆日期
+    if (iso) { it.date = iso; it.day = fmtDay(iso); }
     if (it.time || it.item || it.place || it.note) items.push(Object.assign({ id: uid() }, it));
   };
   for (const raw of rows) {
@@ -1641,10 +1643,13 @@ function parseItinerary(rows) {
       push(it);
     } else {   // 從 Word 貼上的純文字：「第一天」「11/12」當日期，「08:30 出發」拆成時間＋行程
       const text = filled.join(' ');
-      const dm = text.match(/^(第\s*[一二三四五六七八九十\d]+\s*天.*|day\s*\d+.*|\d{1,2}\s*[\/月]\s*\d{1,2}\s*日?(\s*[（(][^）)]*[）)])?)$/i);
+      const dm = text.match(/^(第\s*[一二三四五六七八九十\d]+\s*天.*|day\s*\d+.*|\d{1,2}\s*[\/月]\s*\d{1,2}\s*日?(\s*[（(][^）)]*[）)])?)$/i) && !/→|➔|->/.test(text);
       if (dm) { day = text; continue; }
-      const tm = text.match(/^(\d{1,2}[:：]\d{2}(?:\s*[-~～–]\s*\d{1,2}[:：]\d{2})?)\s*(.*)$/);
-      push(tm ? { day: '', time: tm[1], item: tm[2], place: '', note: '' } : { day: '', time: '', item: text, place: '', note: '' });
+      // 「06:30 學校集合 → 07:00 出發 → 林班道」用箭頭分段，每段一列
+      text.split(/\s*(?:→|➔|➜|➝|⇒|->|►|▶|＞)\s*/).map(s => s.trim()).filter(Boolean).forEach(seg => {
+        const tm = seg.match(/^(\d{1,2}[:：]\d{2}(?:\s*[-~～–]\s*\d{1,2}[:：]\d{2})?)\s*(.*)$/);
+        push(tm ? { day: '', time: tm[1].replace('：', ':'), item: tm[2], place: '', note: '' } : { day: '', time: '', item: seg, place: '', note: '' });
+      });
     }
   }
   return { info, items };
@@ -1705,9 +1710,9 @@ function exportItinTemplate() {
 const fmtDay = iso => { const [y, m, d] = iso.split('-').map(Number); return `${m}/${d}（${WEEK[new Date(y, m - 1, d).getDay()]}）`; };
 function itinIso(x) {
   if (x.date) return x.date;
-  const m = String(x.day || '').match(/(?:(\d{4})[\/\-.年])?(\d{1,2})[\/\-.月](\d{1,2})/);
+  const m = String(x.day || '').match(/(?:(\d{4})\s*[\/\-.年]\s*)?(\d{1,2})\s*[\/\-.月]\s*(\d{1,2})/);
   if (!m) return '';
-  const y = m[1] || (state.trip.dateStart || '').slice(0, 4) || new Date().getFullYear();
+  const y = m[1] || (state?.trip?.dateStart || '').slice(0, 4) || new Date().getFullYear();
   return `${y}-${String(m[2]).padStart(2, '0')}-${String(m[3]).padStart(2, '0')}`;
 }
 function renderItinerary() {
@@ -2418,6 +2423,7 @@ function sampleState() {
   s.isSample = true;
   Object.assign(s.trip, { title: '六年級校外教學', dateStart: '2026-11-12', dateEnd: '2026-11-13', date: fmtTripDate('2026-11-12', '2026-11-13'), place: '六福村主題樂園、台中科博館', cls: '六年三班',
     school: '範例國小' });
+  state = s;   // 下面解析行程時要用到行程年份
   s.cards.note = '帶隊老師 林老師 0900-000-000｜走散時到遊覽車旁集合';
   s.itinerary = parseItinerary([
     ['日期', '時間', '行程', '地點', '備註'],
