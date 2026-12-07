@@ -225,6 +225,9 @@ details.import summary { cursor: pointer; padding: 10px 14px; font-weight: 700; 
 .card-h .count { font-size: .85rem; color: var(--muted); white-space: nowrap; }
 .card.over .count, .card.under .count { color: var(--warn); font-weight: 700; }
 .card.under { border-color: var(--accent); }
+.card-sub span.print-only { font-weight: 700; color: var(--ink); }
+.no-in input { width: 4.2em; padding: 1px 4px; font-weight: 700; text-align: center; }
+#rooms-nights { width: 3.6em; }
 .card-sub { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; padding: 6px 10px 0; font-size: .85rem; color: var(--muted); }
 .room-tag { font-size: .78rem; font-weight: 700; padding: 1px 8px; border-radius: 99px; background: var(--g-bg); color: var(--g-ink); border: 1px solid var(--g-line); }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px; min-height: 64px; align-content: flex-start; flex: 1; border-radius: 0 0 var(--r) var(--r); }
@@ -1447,6 +1450,16 @@ function rowsToStudents(rows) {
   }).filter(s => s.name || s.no);
   return { list, cols };
 }
+// 桌號、房號（兩晚以上每晚各一個房號，人不變）
+function daysBetween(a, b) { if (!a || !b) return 0; return Math.round((new Date(b) - new Date(a)) / 864e5); }
+const roomNights = () => Math.max(1, Number(state.rooms.nights) || daysBetween(state.trip.dateStart, state.trip.dateEnd) || 1);
+function roomNoText(g) {
+  const n = roomNights(), nos = (g.roomNos || []).slice(0, n);
+  if (!nos.some(Boolean)) return '';
+  return n > 1 ? nos.map((x, i) => `第${i + 1}晚 ${x || '—'}`).join('／') : `房號 ${nos[0]}`;
+}
+const tableText = g => g ? g.name + (g.tableNo ? `（桌號 ${g.tableNo}）` : '') : '';
+const roomText = g => g ? g.name + (roomNoText(g) ? `（${roomNoText(g)}）` : '') : '';
 // 合併時找同一位學生：先比座號，沒有座號再比姓名
 function findSameStudent(s) {
   const no = String(s.no || '').trim();
@@ -1719,7 +1732,7 @@ function exportCsv() {
   const lines = [head.map(csvCell).join(',')];
   sortedStudents().forEach(s => {
     lines.push([...FIELDS.map(f => f === 'gender' ? gtxt(s.gender).replace('?', '') : s[f]),
-      ma[s.id]?.name, md[s.id]?.name, mr[s.id]?.name, busSeatText(s.id)].map(csvCell).join(','));
+      ma[s.id]?.name, tableText(md[s.id]), roomText(mr[s.id]), busSeatText(s.id)].map(csvCell).join(','));
   });
   download(`${fileStamp()}_學生名單.csv`, '﻿' + lines.join('\r\n'), 'text/csv;charset=utf-8');
 }
@@ -1814,7 +1827,8 @@ function renderBoard(k) {
   const sizeCtl = k === 'activity'
     ? `<label class="inline">組數 <input type="number" min="1" max="60" id="activity-n" data-board-set="activity:n" value="${esc(b.n)}"></label>`
     : k === 'rooms'
-      ? `<label class="inline">每間 <input type="number" min="1" max="20" id="rooms-min" data-board-set="rooms:min" value="${esc(b.min)}" title="每間最少人數"> ～ <input type="number" min="1" max="20" id="rooms-cap" data-board-set="rooms:cap" value="${esc(b.cap)}" title="每間最多人數"> 人</label>`
+      ? `<label class="inline">每間 <input type="number" min="1" max="20" id="rooms-min" data-board-set="rooms:min" value="${esc(b.min)}" title="每間最少人數"> ～ <input type="number" min="1" max="20" id="rooms-cap" data-board-set="rooms:cap" value="${esc(b.cap)}" title="每間最多人數"> 人</label>
+        <label class="inline">住 <input type="number" min="1" max="10" id="rooms-nights" data-room-nights value="${roomNights()}" title="住幾晚；每晚可填不同房號"> 晚</label>`
       : `<label class="inline">每桌 <input type="number" min="1" max="40" id="${k}-cap" data-board-set="${k}:cap" value="${esc(b.cap)}"> 人</label>`;
   const addBtns = cfg.gender
     ? `<button class="btn" type="button" data-act="add-group" data-k="${k}" data-gender="M">＋ 男生房</button>
@@ -1838,6 +1852,16 @@ function renderBoard(k) {
     if (cfg.leader) sub.push(`<label class="inline">組長 <select id="leader-${g.id}" data-leader="${k}:${g.id}"><option value="">—</option>${
       sortedStudents(mem).map(s => `<option value="${s.id}"${g.leaderId === s.id ? ' selected' : ''}>${esc(s.no)} ${esc(s.name)}</option>`).join('')}</select></label>`);
     if (cfg.leader && g.leaderId && stu(g.leaderId)) sub.push(`<span class="print-only">組長：${esc(stu(g.leaderId).name)}</span>`);
+    if (k === 'dining') {
+      sub.push(`<label class="inline no-in">桌號 <input type="text" id="tno-${g.id}" data-gno="${g.id}:0" value="${esc(g.tableNo || '')}" placeholder="—"></label>`);
+      if (g.tableNo) sub.push(`<span class="print-only">桌號：${esc(g.tableNo)}</span>`);
+    }
+    if (k === 'rooms') {
+      const nights = roomNights(), nos = g.roomNos || [];
+      for (let i = 0; i < nights; i++)
+        sub.push(`<label class="inline no-in">${nights > 1 ? `第${i + 1}晚` : ''}房號 <input type="text" id="rno-${g.id}-${i}" data-gno="${g.id}:${i}" value="${esc(nos[i] || '')}" placeholder="—"></label>`);
+      if (nos.slice(0, nights).some(Boolean)) sub.push(`<span class="print-only">${esc(roomNoText(g))}</span>`);
+    }
     const rows = sortedStudents(mem).map(s => `<tr><td class="num">${esc(s.no)}</td><td><span class="sex ${gcls(s.gender)}">${gtxt(s.gender)}</span> ${g.leaderId === s.id ? '★' : ''}${esc(s.name)}</td>${k === 'activity' ? `<td class="num">${esc(s.phone)}</td>` : ''}</tr>`).join('');
     return `<div class="card drop${over ? ' over' : ''}${under ? ' under' : ''}" data-k="${k}" data-gid="${g.id}">
       <div class="card-h">
@@ -1988,8 +2012,8 @@ function renderCards() {
   const ma = memberOf('activity'), md = memberOf('dining'), mr = memberOf('rooms');
   const rows = s => [
     c.show.activity && ['活動組', ma[s.id]?.name],
-    c.show.dining && ['用餐', md[s.id]?.name],
-    c.show.rooms && ['房間', mr[s.id]?.name],
+    c.show.dining && ['用餐', tableText(md[s.id])],
+    c.show.rooms && ['房間', roomText(mr[s.id])],
     c.show.bus && ['遊覽車', busSeatText(s.id)],
   ].filter(Boolean);
   const list = sortedStudents();
@@ -2025,7 +2049,7 @@ function renderCare() {
     ? `<thead><tr><th>座號</th><th>姓名</th><th>性別</th><th>飲食</th><th>過敏／醫療</th><th>備註</th><th>活動組</th><th>用餐桌</th><th>房間</th><th>遊覽車</th><th>緊急聯絡</th></tr></thead><tbody>` +
       list.map(s => `<tr class="${gcls(s.gender)}"><td class="num">${esc(s.no)}</td><td class="name nowrap">${esc(s.name)}</td>
         <td><span class="sex ${gcls(s.gender)}">${gtxt(s.gender)}</span></td><td class="nowrap">${esc(s.diet)}</td><td class="flag">${esc(s.medical)}</td><td>${esc(s.note)}</td>
-        <td class="nowrap">${esc(ma[s.id]?.name)}</td><td class="nowrap">${esc(md[s.id]?.name)}</td><td class="nowrap">${esc(mr[s.id]?.name)}</td><td class="nowrap">${esc(busSeatText(s.id))}</td>
+        <td class="nowrap">${esc(ma[s.id]?.name)}</td><td class="nowrap">${esc(tableText(md[s.id]))}</td><td class="nowrap">${esc(roomText(mr[s.id]))}</td><td class="nowrap">${esc(busSeatText(s.id))}</td>
         <td class="nowrap">${esc(s.ec1Name)} <span class="num">${esc(s.ec1Phone)}</span></td></tr>`).join('') + '</tbody>'
     : `<tbody><tr><td class="hint" style="padding:24px;text-align:center">沒有學生填寫飲食、過敏或備註。</td></tr></tbody>`;
 }
@@ -2297,6 +2321,16 @@ document.addEventListener('input', e => {
     if (b) { b.seats[seat] = el.value.trim() ? '#R:' + el.value.trim() : '#R'; save(); }
     return;
   }
+  if (el.dataset.gno) {
+    const [gid, i] = el.dataset.gno.split(':');
+    const k = el.id.startsWith('tno-') ? 'dining' : 'rooms', g = state[k].groups.find(x => x.id === gid);
+    if (g) {
+      if (k === 'dining') g.tableNo = el.value.trim();
+      else { g.roomNos = g.roomNos || []; g.roomNos[Number(i)] = el.value.trim(); }
+      save();
+    }
+    return;
+  }
   if (el.dataset.itin) {
     const [id, f] = el.dataset.itin.split(':');
     const x = state.itinerary.find(y => y.id === id); if (x) { x[f] = el.value; save(); }
@@ -2333,7 +2367,8 @@ document.addEventListener('change', e => {
     if (x) { x.date = el.value; x.day = el.value ? fmtDay(el.value) : ''; save(); renderAll(); }
     return;
   }
-  if (el.dataset.itin || el.dataset.rv) { renderAll(); return; }
+  if (el.dataset.itin || el.dataset.rv || el.dataset.gno) { renderAll(); return; }
+  if (el.id === 'rooms-nights') { state.rooms.nights = Math.max(1, parseInt(el.value, 10) || 1); save(); renderAll(); return; }
   if (el.id === 'itinFile' && el.files[0]) {
     const f = el.files[0]; el.value = '';
     readImportFile(f).then(openItinImport).catch(err => toast(`${err.message}。沒有網路時請改用 CSV 或直接貼上。`));
