@@ -350,6 +350,8 @@ body.present #sec-bus .row-no, body.present #sec-bus .door-cell { font-size: 1.1
 .scard-info div { display: flex; gap: 8px; font-size: .95rem; min-width: 0; line-height: 1.35; }
 .scard-info dt { color: var(--muted); white-space: nowrap; min-width: 3.6em; flex: none; }
 .scard-info dd { margin: 0; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#sec-cards.mode-summary .cards-only { display: none; }
+.sum-tbl td.num { font-weight: 700; }
 .scard-note { font-size: .78rem; border-top: 1px dashed var(--line); padding-top: 3px; overflow: hidden; }
 
 /* ---------- 設定頁 ---------- */
@@ -458,7 +460,10 @@ footer.foot { color: var(--muted); font-size: .8rem; margin-top: 30px; }
   .stats { display: none; }
   #sec-contacts, #sec-students { page: wide; }
   .itin-panel { border: 0; padding: 0; }
-  #sec-cards .print-head { display: none; }
+  #sec-cards:not(.mode-summary) .print-head { display: none; }
+  #cardsSummary { width: 100%; }
+  #cardsSummary .sum-tbl { width: 100%; font-size: 10.5pt; }
+  .sum-tbl th, .sum-tbl td { padding: 2px 8px !important; }
   #sec-cards .cards { grid-template-columns: repeat(2, 90mm); grid-auto-rows: 54mm; gap: 0; justify-content: center; }
   .scard-info { align-content: center; }
   .scard { width: 90mm; height: 54mm; border: 1px dashed #888; border-radius: 0; break-inside: avoid; padding: 2.5mm 3.5mm 2.5mm 5mm; }
@@ -642,6 +647,10 @@ footer.foot { color: var(--muted); font-size: .8rem; margin-top: 30px; }
   <section class="section printable" id="sec-cards" data-tab="cards">
     <div class="ph"></div>
     <div class="toolbar">
+      <label class="inline"><b>列印</b> <select id="cards-mode">
+        <option value="cards">學生小卡（一頁 10 張）</option>
+        <option value="summary">老師總覽（一頁看全班）</option>
+      </select></label>
       <span class="inline">卡片顯示：</span>
       <label class="inline"><input type="checkbox" id="cs-activity" data-cards-show="activity"> 活動組</label>
       <label class="inline"><input type="checkbox" id="cs-dining" data-cards-show="dining"> 用餐桌</label>
@@ -649,8 +658,9 @@ footer.foot { color: var(--muted); font-size: .8rem; margin-top: 30px; }
       <label class="inline"><input type="checkbox" id="cs-bus" data-cards-show="bus"> 遊覽車座位</label>
       <label class="inline" style="flex:1 1 320px">底部文字 <input type="text" id="cards-note" data-cards="note" style="flex:1" placeholder="例：帶隊老師 0912-345-678｜走散時到遊覽車旁集合"></label>
     </div>
-    <p class="hint no-print" style="margin:-4px 0 10px">每張小卡為名片大小（9 × 5.4 公分），A4 一頁印 10 張，沿虛線剪下放進名牌套。底部文字會印在每一張卡上。</p>
+    <p class="hint no-print cards-only" style="margin:-4px 0 10px">每張小卡為名片大小（9 × 5.4 公分），A4 一頁印 10 張，沿虛線剪下放進名牌套。底部文字會印在每一張卡上。</p>
     <div class="cards" id="cardsBox"></div>
+    <div id="cardsSummary" class="table-wrap fit" hidden></div>
   </section>
 
   <!-- 聯絡資料 -->
@@ -799,7 +809,7 @@ function blankState() {
     rooms: { min: 3, cap: 4, groups: [] },
     bus: { n: 1, rows: 12, back5: true, sameGender: true, frontDoor: true, safeDoor: 7, backDoor: 8, groups: [] },
     itinerary: [],
-    cards: { note: '', show: { activity: true, dining: true, rooms: true, bus: true } },
+    cards: { note: '', mode: 'cards', show: { activity: true, dining: true, rooms: true, bus: true } },
     isSample: false,
     pid: uid(), createdAt: Date.now(), savedAt: 0, backupAt: 0,
   };
@@ -839,7 +849,7 @@ function normalizeState(s) {
     // 舊版座位設定沒有前門欄位，換成新的 43 人座預設
     bus: Object.assign(b.bus, s.bus && s.bus.frontDoor === undefined ? Object.assign({}, s.bus, { rows: 12, safeDoor: 7, backDoor: 8, frontDoor: true }) : s.bus || {}),
     itinerary: Array.isArray(s.itinerary) ? s.itinerary : [],
-    cards: { note: s.cards?.note || '', show: Object.assign(b.cards.show, s.cards?.show || {}) },
+    cards: { note: s.cards?.note || '', mode: s.cards?.mode || 'cards', show: Object.assign(b.cards.show, s.cards?.show || {}) },
     isSample: !!s.isSample,
     pid: s.pid || b.pid, createdAt: s.createdAt || b.createdAt, savedAt: s.savedAt || 0, backupAt: s.backupAt || 0,
   };
@@ -2044,6 +2054,24 @@ function renderCards() {
       ${c.note ? `<div class="scard-note">${esc(c.note)}</div>` : ''}
     </div>`).join('')
     : '<p class="hint">還沒有學生。請先到「學生名單」匯入名單。</p>';
+  // 老師總覽：全班一張表，一頁印完
+  const summary = c.mode === 'summary';
+  sec.classList.toggle('mode-summary', summary);
+  $('#cards-mode').value = c.mode;
+  $('#cardsBox').hidden = summary; $('#cardsSummary').hidden = !summary;
+  sec.querySelector('.ph').innerHTML = printHead(summary ? '學生分組總覽' : '學生小卡');
+  if (summary) {
+    const n = roomNights(), withNo = state.rooms.groups.some(g => (g.roomNos || []).slice(0, n).some(Boolean));
+    const roomCols = withNo ? Array.from({ length: n }, (_, i) => n > 1 ? `第${i + 1}晚房號` : '房號') : ['房間'];
+    const anyTable = state.dining.groups.some(g => g.tableNo);
+    $('#cardsSummary').innerHTML = `<table class="tbl sum-tbl"><thead><tr><th>座號</th><th>姓名</th><th>活動組</th><th>${anyTable ? '桌號' : '用餐'}</th>${roomCols.map(x => `<th>${x}</th>`).join('')}<th>遊覽車</th></tr></thead><tbody>` +
+      list.map(s => {
+        const g = mr[s.id], d = md[s.id];
+        const rooms = withNo ? Array.from({ length: n }, (_, i) => (g?.roomNos || [])[i] || '') : [g?.name || ''];
+        return `<tr class="${gcls(s.gender)}"><td class="num">${esc(s.no)}</td><td class="name nowrap">${esc(s.name)}</td><td class="nowrap">${esc(ma[s.id]?.name || '')}</td>
+          <td class="nowrap">${esc(anyTable ? d?.tableNo || '' : d?.name || '')}</td>${rooms.map(x => `<td class="nowrap num">${esc(x)}</td>`).join('')}<td class="nowrap">${esc(busSeatText(s.id))}</td></tr>`;
+      }).join('') + '</tbody></table>';
+  }
 }
 function renderContacts() {
   const sec = $('#sec-contacts');
@@ -2379,6 +2407,7 @@ document.addEventListener('change', e => {
     if (k === 'rooms' && state.rooms.min > state.rooms.cap) { if (prop === 'min') state.rooms.cap = state.rooms.min; else state.rooms.min = state.rooms.cap; }
     save(); renderAll(); return;
   }
+  if (el.id === 'cards-mode') { state.cards.mode = el.value; save(); renderCards(); return; }
   if (el.dataset.cardsShow) { state.cards.show[el.dataset.cardsShow] = el.checked; save(); renderCards(); return; }
   if (el.dataset.busNum) { state.bus[el.dataset.busNum] = Math.max(0, parseInt(el.value, 10) || 0); save(); renderAll(); return; }
   if (el.dataset.busOpt) { state.bus[el.dataset.busOpt] = el.checked; save(); renderAll(); return; }
