@@ -350,7 +350,12 @@ body.present #sec-bus .row-no, body.present #sec-bus .door-cell { font-size: 1.1
 .scard-info div { display: flex; gap: 8px; font-size: .95rem; min-width: 0; line-height: 1.35; }
 .scard-info dt { color: var(--muted); white-space: nowrap; min-width: 3.6em; flex: none; }
 .scard-info dd { margin: 0; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#sec-cards.mode-summary .cards-only { display: none; }
+#sec-cards.mode-summary .cards-only, #sec-cards.mode-summary .cards-opt { display: none; }
+.seg { display: inline-flex; }
+.seg .btn { border-radius: 0; font-weight: 700; }
+.seg .btn:first-child { border-radius: var(--r) 0 0 var(--r); }
+.seg .btn:last-child { border-radius: 0 var(--r) var(--r) 0; margin-left: -1px; }
+.seg .btn[aria-pressed="true"] { background: var(--primary); color: var(--primary-ink); border-color: var(--primary); }
 .sum-tbl td.num { font-weight: 700; }
 .scard-note { font-size: .78rem; border-top: 1px dashed var(--line); padding-top: 3px; overflow: hidden; }
 
@@ -647,16 +652,16 @@ footer.foot { color: var(--muted); font-size: .8rem; margin-top: 30px; }
   <section class="section printable" id="sec-cards" data-tab="cards">
     <div class="ph"></div>
     <div class="toolbar">
-      <label class="inline"><b>列印</b> <select id="cards-mode">
-        <option value="cards">學生小卡（一頁 10 張）</option>
-        <option value="summary">老師總覽（一頁看全班）</option>
-      </select></label>
-      <span class="inline">卡片顯示：</span>
-      <label class="inline"><input type="checkbox" id="cs-activity" data-cards-show="activity"> 活動組</label>
-      <label class="inline"><input type="checkbox" id="cs-dining" data-cards-show="dining"> 用餐桌</label>
-      <label class="inline"><input type="checkbox" id="cs-rooms" data-cards-show="rooms"> 房間</label>
-      <label class="inline"><input type="checkbox" id="cs-bus" data-cards-show="bus"> 遊覽車座位</label>
-      <label class="inline" style="flex:1 1 320px">底部文字 <input type="text" id="cards-note" data-cards="note" style="flex:1" placeholder="例：帶隊老師 0912-345-678｜走散時到遊覽車旁集合"></label>
+      <div class="seg" role="group" aria-label="要看或列印哪一種">
+        <button class="btn" type="button" data-act="cards-mode" data-mode="cards">學生小卡</button>
+        <button class="btn" type="button" data-act="cards-mode" data-mode="summary">老師總覽（一頁看全班）</button>
+      </div>
+      <span class="inline cards-opt">卡片顯示：</span>
+      <label class="inline cards-opt"><input type="checkbox" id="cs-activity" data-cards-show="activity"> 活動組</label>
+      <label class="inline cards-opt"><input type="checkbox" id="cs-dining" data-cards-show="dining"> 用餐桌</label>
+      <label class="inline cards-opt"><input type="checkbox" id="cs-rooms" data-cards-show="rooms"> 房間</label>
+      <label class="inline cards-opt"><input type="checkbox" id="cs-bus" data-cards-show="bus"> 遊覽車座位</label>
+      <label class="inline cards-opt" style="flex:1 1 320px">底部文字 <input type="text" id="cards-note" data-cards="note" style="flex:1" placeholder="例：帶隊老師 0912-345-678｜走散時到遊覽車旁集合"></label>
     </div>
     <p class="hint no-print cards-only" style="margin:-4px 0 10px">每張小卡為名片大小（9 × 5.4 公分），A4 一頁印 10 張，沿虛線剪下放進名牌套。底部文字會印在每一張卡上。</p>
     <div class="cards" id="cardsBox"></div>
@@ -676,7 +681,7 @@ footer.foot { color: var(--muted); font-size: .8rem; margin-top: 30px; }
     <div class="table-wrap fit"><table class="tbl" id="careTable"></table></div>
   </section>
 
-  <footer class="foot no-print">資料自動儲存在這個瀏覽器中，不會上傳到任何地方。<span id="saveState"></span></footer>
+  <footer class="foot no-print">資料自動儲存在這個瀏覽器中，不會上傳到任何地方。<span id="saveState"></span>　版本 2026-12-07</footer>
 </main>
 
 <!-- 學生編輯 -->
@@ -2057,7 +2062,7 @@ function renderCards() {
   // 老師總覽：全班一張表，一頁印完
   const summary = c.mode === 'summary';
   sec.classList.toggle('mode-summary', summary);
-  $('#cards-mode').value = c.mode;
+  document.querySelectorAll('[data-act="cards-mode"]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.mode === c.mode)));
   $('#cardsBox').hidden = summary; $('#cardsSummary').hidden = !summary;
   sec.querySelector('.ph').innerHTML = printHead(summary ? '學生分組總覽' : '學生小卡');
   if (summary) {
@@ -2230,6 +2235,7 @@ document.addEventListener('click', async e => {
           save(); renderAll();
         }
         break;
+      case 'cards-mode': state.cards.mode = a.dataset.mode; save(); renderCards(); break;
       case 'proj-new': newProject(); break;
       case 'proj-switch': switchProject(a.dataset.id); break;
       case 'proj-del': deleteProject(a.dataset.id); break;
@@ -2407,7 +2413,6 @@ document.addEventListener('change', e => {
     if (k === 'rooms' && state.rooms.min > state.rooms.cap) { if (prop === 'min') state.rooms.cap = state.rooms.min; else state.rooms.min = state.rooms.cap; }
     save(); renderAll(); return;
   }
-  if (el.id === 'cards-mode') { state.cards.mode = el.value; save(); renderCards(); return; }
   if (el.dataset.cardsShow) { state.cards.show[el.dataset.cardsShow] = el.checked; save(); renderCards(); return; }
   if (el.dataset.busNum) { state.bus[el.dataset.busNum] = Math.max(0, parseInt(el.value, 10) || 0); save(); renderAll(); return; }
   if (el.dataset.busOpt) { state.bus[el.dataset.busOpt] = el.checked; save(); renderAll(); return; }
