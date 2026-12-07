@@ -1642,11 +1642,13 @@ function parseItinerary(rows) {
       const it = {}; ITIN_FIELDS.forEach((f, i) => { it[f] = r[i] || ''; });
       push(it);
     } else {   // 從 Word 貼上的純文字：「第一天」「11/12」當日期，「08:30 出發」拆成時間＋行程
-      const text = filled.join(' ');
-      const dm = text.match(/^(第\s*[一二三四五六七八九十\d]+\s*天.*|day\s*\d+.*|\d{1,2}\s*[\/月]\s*\d{1,2}\s*日?(\s*[（(][^）)]*[）)])?)$/i) && !/→|➔|->/.test(text);
+      // Word 的箭頭常是符號字型，貼上後變成看不見的特殊字元，一律當成「→」
+      const text = filled.join('  ').replace(/[\uE000-\uF8FF\u2190-\u21FF\u2794-\u27BF\u2B05-\u2B0D\u2B95]/g, '→').trim();
+      const dm = text.match(/^(第\s*[一二三四五六七八九十\d]+\s*天.*|day\s*\d+.*|\d{1,2}\s*[\/月]\s*\d{1,2}\s*日?(\s*[（(][^）)]*[）)])?)$/i) && !/→|->/.test(text);
       if (dm) { day = text; continue; }
       // 「06:30 學校集合 → 07:00 出發 → 林班道」用箭頭分段，每段一列
-      text.split(/\s*(?:→|➔|➜|➝|⇒|->|►|▶|＞)\s*/).map(s => s.trim()).filter(Boolean).forEach(seg => {
+      // 分段：箭頭、兩個以上空白，或句中出現的時間（如「學校集合 07:00出發」）
+      text.split(/\s*(?:→|->|►|▶|＞)\s*|[ \t\u3000]{2,}|\s+(?=\d{1,2}[:：]\d{2})/).map(s => s.trim()).filter(Boolean).forEach(seg => {
         const tm = seg.match(/^(\d{1,2}[:：]\d{2}(?:\s*[-~～–]\s*\d{1,2}[:：]\d{2})?)\s*(.*)$/);
         push(tm ? { day: '', time: tm[1].replace('：', ':'), item: tm[2], place: '', note: '' } : { day: '', time: '', item: seg, place: '', note: '' });
       });
@@ -1712,7 +1714,14 @@ function itinIso(x) {
   if (x.date) return x.date;
   const m = String(x.day || '').match(/(?:(\d{4})\s*[\/\-.年]\s*)?(\d{1,2})\s*[\/\-.月]\s*(\d{1,2})/);
   if (!m) return '';
-  const y = m[1] || (state?.trip?.dateStart || '').slice(0, 4) || new Date().getFullYear();
+  let y = Number(m[1] || (state?.trip?.dateStart || '').slice(0, 4) || new Date().getFullYear());
+  // 有寫「星期一」時，挑星期幾對得上的年份（例如 1/11 星期一 → 2027）
+  const wm = !m[1] && String(x.day).match(/(?:星期|週|周|禮拜)\s*([日一二三四五六天])/);
+  if (wm) {
+    const want = '日一二三四五六'.indexOf(wm[1] === '天' ? '日' : wm[1]);
+    const fit = [y, y + 1, y - 1].find(yy => new Date(yy, m[2] - 1, m[3]).getDay() === want);
+    if (fit) y = fit;
+  }
   return `${y}-${String(m[2]).padStart(2, '0')}-${String(m[3]).padStart(2, '0')}`;
 }
 function renderItinerary() {
