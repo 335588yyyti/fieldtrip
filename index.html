@@ -348,7 +348,7 @@ body.present #sec-bus .row-no, body.present #sec-bus .door-cell { font-size: 1.1
 .scard-cls { margin-left: auto; font-size: .8rem; font-weight: 700; color: var(--muted); }
 .scard-info { margin: 0; display: grid; gap: 0; flex: 1; align-content: start; }
 .scard-info div { display: flex; gap: 8px; font-size: .95rem; min-width: 0; line-height: 1.35; }
-.scard-info dt { color: var(--muted); white-space: nowrap; width: 3.6em; flex: none; }
+.scard-info dt { color: var(--muted); white-space: nowrap; min-width: 3.6em; flex: none; }
 .scard-info dd { margin: 0; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .scard-note { font-size: .78rem; border-top: 1px dashed var(--line); padding-top: 3px; overflow: hidden; }
 
@@ -2024,12 +2024,18 @@ function renderCards() {
   Object.keys(c.show).forEach(k => { const el = $('#cs-' + k); if (el) el.checked = !!c.show[k]; });
   if (document.activeElement !== $('#cards-note')) $('#cards-note').value = c.note;
   const ma = memberOf('activity'), md = memberOf('dining'), mr = memberOf('rooms');
+  // 小卡只放房號（每晚一行）；還沒填房號時才顯示房間名稱
+  const roomRows = g => {
+    const n = roomNights(), nos = (g?.roomNos || []).slice(0, n);
+    if (!g || !nos.some(Boolean)) return [['房間', g?.name]];
+    return n > 1 ? nos.map((x, i) => [`第${i + 1}晚房號`, x]) : [['房號', nos[0]]];
+  };
   const rows = s => [
-    c.show.activity && ['活動組', ma[s.id]?.name],
-    c.show.dining && ['用餐', tableText(md[s.id])],
-    c.show.rooms && ['房間', roomText(mr[s.id])],
-    c.show.bus && ['遊覽車', busSeatText(s.id)],
-  ].filter(Boolean);
+    c.show.activity && [['活動組', ma[s.id]?.name]],
+    c.show.dining && [['用餐', tableText(md[s.id])]],
+    c.show.rooms && roomRows(mr[s.id]),
+    c.show.bus && [['遊覽車', busSeatText(s.id)]],
+  ].filter(Boolean).flat();
   const list = sortedStudents();
   $('#cardsBox').innerHTML = list.length ? list.map(s => `<div class="scard ${gcls(s.gender)}">
       <div class="scard-top"><span>${esc(t.title || '校外教學')}</span><span>${esc(t.date)}</span></div>
