@@ -2032,7 +2032,7 @@ function renderCards() {
   };
   const rows = s => [
     c.show.activity && [['活動組', ma[s.id]?.name]],
-    c.show.dining && [['用餐', tableText(md[s.id])]],
+    c.show.dining && [md[s.id]?.tableNo ? ['桌號', md[s.id].tableNo] : ['用餐', md[s.id]?.name]],   // 有桌號只放桌號
     c.show.rooms && roomRows(mr[s.id]),
     c.show.bus && [['遊覽車', busSeatText(s.id)]],
   ].filter(Boolean).flat();
