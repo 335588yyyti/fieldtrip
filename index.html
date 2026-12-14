@@ -357,6 +357,8 @@ body.present #sec-bus .row-no, body.present #sec-bus .door-cell { font-size: 1.1
 .seg .btn:last-child { border-radius: 0 var(--r) var(--r) 0; margin-left: -1px; }
 .seg .btn[aria-pressed="true"] { background: var(--primary); color: var(--primary-ink); border-color: var(--primary); }
 .sum-tbl td.num { font-weight: 700; }
+.ldr-tag { display: inline-block; font-size: .75em; font-weight: 700; padding: 0 5px; margin-left: 4px; border-radius: 4px;
+  background: var(--accent); color: #1c1c1c; vertical-align: 1px; font-family: var(--font-body); }
 .scard-note { font-size: .78rem; border-top: 1px dashed var(--line); padding-top: 3px; overflow: hidden; }
 
 /* ---------- 設定頁 ---------- */
@@ -681,7 +683,7 @@ footer.foot { color: var(--muted); font-size: .8rem; margin-top: 30px; }
     <div class="table-wrap fit"><table class="tbl" id="careTable"></table></div>
   </section>
 
-  <footer class="foot no-print">資料自動儲存在這個瀏覽器中，不會上傳到任何地方。<span id="saveState"></span>　版本 2026-12-07</footer>
+  <footer class="foot no-print">資料自動儲存在這個瀏覽器中，不會上傳到任何地方。<span id="saveState"></span>　版本 2026-12-14</footer>
 </main>
 
 <!-- 學生編輯 -->
@@ -780,9 +782,9 @@ const BOARDS = {
   dining: { label:'用餐分組', unit:'桌', hasCap:true, gender:false, leader:false, defaultCap:10,
     extraLabel:'飲食', extra: s => s.diet,
     help:'圓桌用餐，每桌人數可整體調整，也可以單獨改某一桌。' },
-  rooms: { label:'房間分組', unit:'間', hasCap:true, gender:true, leader:false, defaultCap:4,
+  rooms: { label:'房間分組', unit:'間', hasCap:true, gender:true, leader:true, leaderLabel:'房長', defaultCap:4,
     extraLabel:'過敏／醫療', extra: s => s.medical,
-    help:'男女分房，不同性別的學生不能放進同一間。每間人數可設定範圍（預設 3～4 人），自動分房會平均分配；房號可以直接改名稱。' },
+    help:'男女分房，不同性別的學生不能放進同一間。每間可指定房長。每間人數可設定範圍（預設 3～4 人），自動分房會平均分配；房號可以直接改名稱。' },
   bus: { label:'遊覽車座位', unit:'車', hasCap:false, gender:false, leader:false, seats:true,
     help:'座位編號為「左／右＋第幾排－第幾個」（例如 左3-1），不同車輛都能用同一個編號找位置；門的位置會佔掉該排一側的座位，可在上方調整（填 0 表示沒有）。先點學生再點座位就能入座（選好幾位會從那個座位往後依序入座），只選一位時點已有人的座位會互換。點兩下座位上的學生可移回未入座。自動排座會把備註寫「暈車」的學生排在前面。沒選學生時點空位，可以直接輸入座號讓該位學生入座，或設為保留（可填老師姓名）。' },
 };
@@ -1878,9 +1880,10 @@ function renderBoard(k) {
     const sub = [];
     if (cfg.gender) sub.push(`<span class="room-tag ${gcls(g.gender)}">${g.gender ? gtxt(g.gender) + '生房' : '尚未指定'}</span>`);
     if (!cfg.gender) sub.push(`<span>男 ${nm}・女 ${nf}</span>`);
-    if (cfg.leader) sub.push(`<label class="inline">組長 <select id="leader-${g.id}" data-leader="${k}:${g.id}"><option value="">—</option>${
+    const ldr = cfg.leaderLabel || '組長';
+    if (cfg.leader) sub.push(`<label class="inline">${ldr} <select id="leader-${g.id}" data-leader="${k}:${g.id}"><option value="">—</option>${
       sortedStudents(mem).map(s => `<option value="${s.id}"${g.leaderId === s.id ? ' selected' : ''}>${esc(s.no)} ${esc(s.name)}</option>`).join('')}</select></label>`);
-    if (cfg.leader && g.leaderId && stu(g.leaderId)) sub.push(`<span class="print-only">組長：${esc(stu(g.leaderId).name)}</span>`);
+    if (cfg.leader && g.leaderId && stu(g.leaderId)) sub.push(`<span class="print-only">${ldr}：${esc(stu(g.leaderId).name)}</span>`);
     if (k === 'dining') {
       sub.push(`<label class="inline no-in">桌號 <input type="text" id="tno-${g.id}" data-gno="${g.id}:0" value="${esc(g.tableNo || '')}" placeholder="—"></label>`);
       if (g.tableNo) sub.push(`<span class="print-only">桌號：${esc(g.tableNo)}</span>`);
@@ -2040,15 +2043,16 @@ function renderCards() {
   if (document.activeElement !== $('#cards-note')) $('#cards-note').value = c.note;
   const ma = memberOf('activity'), md = memberOf('dining'), mr = memberOf('rooms');
   // 小卡只放房號（每晚一行）；還沒填房號時才顯示房間名稱
-  const roomRows = g => {
+  const roomRows = (g, s) => {
     const n = roomNights(), nos = (g?.roomNos || []).slice(0, n);
-    if (!g || !nos.some(Boolean)) return [['房間', g?.name]];
-    return n > 1 ? nos.map((x, i) => [`第${i + 1}晚房號`, x]) : [['房號', nos[0]]];
+    const rl = g && g.leaderId === s?.id ? '（房長）' : '';
+    if (!g || !nos.some(Boolean)) return [['房間', g ? g.name + rl : '']];
+    return n > 1 ? nos.map((x, i) => [`第${i + 1}晚房號`, x + (i === 0 ? rl : '')]) : [['房號', nos[0] + rl]];
   };
   const rows = s => [
-    c.show.activity && [['活動組', ma[s.id]?.name]],
+    c.show.activity && [['活動組', ma[s.id] ? ma[s.id].name + (ma[s.id].leaderId === s.id ? '（組長）' : '') : '']],
     c.show.dining && [md[s.id]?.tableNo ? ['桌號', md[s.id].tableNo] : ['用餐', md[s.id]?.name]],   // 有桌號只放桌號
-    c.show.rooms && roomRows(mr[s.id]),
+    c.show.rooms && roomRows(mr[s.id], s),
     c.show.bus && [['遊覽車', busSeatText(s.id)]],
   ].filter(Boolean).flat();
   const list = sortedStudents();
@@ -2073,8 +2077,10 @@ function renderCards() {
       list.map(s => {
         const g = mr[s.id], d = md[s.id];
         const rooms = withNo ? Array.from({ length: n }, (_, i) => (g?.roomNos || [])[i] || '') : [g?.name || ''];
-        return `<tr class="${gcls(s.gender)}"><td class="num">${esc(s.no)}</td><td class="name nowrap">${esc(s.name)}</td><td class="nowrap">${esc(ma[s.id]?.name || '')}</td>
-          <td class="nowrap">${esc(anyTable ? d?.tableNo || '' : d?.name || '')}</td>${rooms.map(x => `<td class="nowrap num">${esc(x)}</td>`).join('')}<td class="nowrap">${esc(busSeatText(s.id))}</td></tr>`;
+        const a = ma[s.id], isGL = a && a.leaderId === s.id, isRL = g && g.leaderId === s.id;
+        const tag = t => ` <span class="ldr-tag">${t}</span>`;
+        return `<tr class="${gcls(s.gender)}"><td class="num">${esc(s.no)}</td><td class="name nowrap">${esc(s.name)}</td><td class="nowrap">${esc(a?.name || '')}${isGL ? tag('組長') : ''}</td>
+          <td class="nowrap">${esc(anyTable ? d?.tableNo || '' : d?.name || '')}</td>${rooms.map((x, i) => `<td class="nowrap num">${esc(x)}${isRL && i === 0 ? tag('房長') : ''}</td>`).join('')}<td class="nowrap">${esc(busSeatText(s.id))}</td></tr>`;
       }).join('') + '</tbody></table>';
   }
 }
@@ -2501,6 +2507,7 @@ function sampleState() {
   state = s;
   autoAssign('activity', 'no'); autoAssign('dining', 'no'); autoAssign('rooms', 'no'); autoAssign('bus', 'no');
   s.activity.groups.forEach(g => { g.leaderId = g.members[0]; });
+  s.rooms.groups.forEach(g => { g.leaderId = g.members[0]; });
   return s;
 }
 
